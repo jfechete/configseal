@@ -3,42 +3,45 @@ import os
 from functools import cache
 from pathlib import Path
 
-from .core import decrypt, ensure_extension
+from .core import has_sealed_fields, unseal_text
 
-__all__ = ["read_file", "read_config"]
+__all__ = ["read_config", "read_text"]
 
 
 @cache
 def read_config(
     filename: str, key: str | None=None, creds: str="configseal-key"
 ) -> configparser.ConfigParser:
-    """Decrypt an encrypted ini file and return it as a ConfigParser.
+    """Load an ini file and return it with sealed (``*_enc``) values decrypted.
 
-    :param filename: Path to the encrypted file.
+    :param filename: Path to the ini file.
     :param key: Hex-encoded Fernet key, supplied manually.
     :param creds: systemd credential ID to load the key from
         (reads ``$CREDENTIALS_DIRECTORY/<creds>``).
     """
-    content = read_file(filename, key=key, creds=creds)
+    content = read_text(filename, key=key, creds=creds)
     config = configparser.ConfigParser()
     config.read_string(content)
     return config
 
 
 @cache
-def read_file(
+def read_text(
     filename: str, key: str | None=None, creds: str="configseal-key"
 ) -> str:
-    """Decrypt and return the raw contents of an encrypted ini file.
+    """Read an ini file and decrypt any sealed (``*_enc``) values.
 
-    :param filename: Path to the encrypted file.
+    :param filename: Path to the ini file.
     :param key: Hex-encoded Fernet key, supplied manually.
     :param creds: systemd credential ID to load the key from
         (reads ``$CREDENTIALS_DIRECTORY/<creds>``).
     """
+    content = Path(filename).read_text(encoding="utf-8")
+    if not has_sealed_fields(content):
+        return content
+
     key_hex = _resolve_key(key, creds)
-    path = ensure_extension(Path(filename))
-    return decrypt(path.read_bytes(), key_hex)
+    return unseal_text(content, key_hex)
 
 
 def _resolve_key(key: str | None, creds: str="configseal-key") -> str:

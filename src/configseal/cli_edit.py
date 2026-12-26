@@ -3,52 +3,58 @@ import getpass
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-from .core import decrypt, encrypt, ensure_extension, generate_key_hex
+from .core import generate_key_hex, has_sealed_fields, seal_text, unseal_text
 
-DEFAULT_TEMPLATE = "[section]\nkey = value\n"
+DEFAULT_TEMPLATE = "[section]\nkey = value\nkey_enc = secret\n"
 
 
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-
-    path = ensure_extension(Path(args.file))
-    edit_file(path)
+    edit_file(Path(args.file))
 
 
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="configseal-edit",
-        description="Create or edit an encrypted ini file",
+        description="Create or edit an ini file with sealed (encrypted) values",
     )
-    parser.add_argument("file", help="Path to the encrypted ini file")
+    parser.add_argument("file", help="Path to the ini file")
     return parser
 
 
 def edit_file(path: Path) -> None:
     if not path.exists():
-        print(f"{path} does not exist, creating new encrypted file.")
-        key_hex = generate_key_hex()
+        print(f"{path} does not exist, creating new file.")
         plaintext = _run_editor(DEFAULT_TEMPLATE)
-        path.write_bytes(encrypt(plaintext, key_hex))
-        print(f"Saved {path}")
-        print("Save this key, it will not be shown again:")
-        print(key_hex)
+        _save(path, plaintext, key_hex=None)
     else:
-        key_hex = getpass.getpass("Key: ")
-        plaintext = decrypt(path.read_bytes(), key_hex)
-        new_plaintext = _run_editor(plaintext)
+        original = path.read_text(encoding="utf-8")
+        key_hex = getpass.getpass("Key: ") if has_sealed_fields(original) else None
+        editable = unseal_text(original, key_hex) if key_hex else original
+        new_plaintext = _run_editor(editable)
 
-        if new_plaintext == plaintext:
+        if new_plaintext == editable:
             print("No changes made.")
             return
 
-        path.write_bytes(encrypt(new_plaintext, key_hex))
-        print(f"Saved {path}")
+        _save(path, new_plaintext, key_hex)
+
+
+def _save(path: Path, plaintext: str, key_hex: str | None) -> None:
+    if has_sealed_fields(plaintext):
+        if key_hex is None:
+            key_hex = generate_key_hex()
+            print("New sealed fields detected, generated a new key.")
+            print("Save this key, it will not be shown again:")
+            print(key_hex)
+        plaintext = seal_text(plaintext, key_hex)
+
+    path.write_text(plaintext, encoding="utf-8")
+    print(f"Saved {path}")
 
 
 def _run_editor(initial_content: str) -> str:
