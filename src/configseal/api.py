@@ -20,7 +20,7 @@ def read_config(
         (reads ``$CREDENTIALS_DIRECTORY/<creds>``).
     """
     content = read_text(filename, key=key, creds=creds)
-    config = configparser.ConfigParser()
+    config = configparser.ConfigParser(interpolation=None)
     config.read_string(content)
     return config
 
