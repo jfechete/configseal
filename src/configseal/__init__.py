@@ -1,3 +1,3 @@
-from .api import read_config, read_file
+from .api import read_config, read_text
 
-__all__ = ["read_file", "read_config"]
+__all__ = ["read_text", "read_config"]
